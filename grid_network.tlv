@@ -119,7 +119,7 @@ m4_define_hier(M4_FLIT_CNT, 16, 0)
                ?$reset_or_trans_valid
                   $FlitCnt[3:0] <= ($reset || $tail) ? 0 : $FlitCnt + 1;
                
-               // verilator lint_off CMPCONST */
+               // verilator lint_off CMPCONST
                m4_rand($vc_rand, M4_VC_INDEX_MAX, 0, (yy * xx) ^ ((3 * yy) + yy))
                $vc[M4_VC_INDEX_MAX:0] = ($vc_rand > M4_VC_MAX)        // out of range?
                            ? // drop the max bit in range
@@ -150,7 +150,7 @@ m4_define_hier(M4_FLIT_CNT, 16, 0)
                                     $dest_y_rand && ~(M4_YY_INDEX_CNT'b1 << M4_YY_INDEX_MAX)
                                   : $dest_y_rand;
                      m4_rand($data, 7, 0, (yy * xx) ^ ((3 * xx) + yy))
-               // verilator lint_on CMPCONST */
+               // verilator lint_on CMPCONST
                
                
    //
