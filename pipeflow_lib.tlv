@@ -1504,9 +1504,9 @@ m4_unsupported(['m4_vc_flop_fifo'], 1)
                   /ctrl
                      $ANY =
                        |_name$passed_on
-                          ? /_hop[prev_hop]|_name/ctrl>>m5_hop_dist$ANY
-                          : /_hop|_in_pipe/ctrl<>0$ANY;
-            $can_accept_expr = $valid && (m5_can_accept_expr);
+                          ? /_hop[prev_hop]|_name/_trans/ctrl>>m5_hop_dist$ANY
+                          : /_hop|_in_pipe/_trans/ctrl<>0$ANY;
+            $can_accept = $valid && (m5_can_accept_expr);
          @m5_stage_calc(@_in_at m5_data_delay)
             ?$valid
                /_trans
