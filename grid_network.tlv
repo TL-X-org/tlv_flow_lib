@@ -172,7 +172,7 @@ m4_define_hier(M4_FLIT_CNT, 16, 0)
                @0
                   $Prio[M4_VC_INDEX_RANGE] <= vc;  // Prioritize based on VC.
          //m4+vc_flop_fifo_v2(xx, tb_gen, 1, netwk_inject, 1, 6, >flit, M4_VC_MAX:M4_VC_MIN, M4_PRIO_MAX:M4_PRIO_MIN)
-         m4+vc_flop_fifo_v2(/xx, |tb_gen, @1, |netwk_inject, @1, 6, /flit, M4_VC_RANGE, M4_PRIO_RANGE)
+         m4+vc_flop_fifo_v3(/xx, |tb_gen@1/flit, |netwk_inject@1/flit, 6, M4_VC_RANGE, M4_PRIO_RANGE)
          /vc[*]
             |netwk_inject
                @0
@@ -245,7 +245,7 @@ m4_define_hier(M4_FLIT_CNT, 16, 0)
                   /flit
                      $ANY = /* temp loopback */ /xx|netwk_inject/flit<>0$ANY;
          ///m4+vc_flop_fifo_v2(xx, netwk_eject, 1, tb_out, 1, 6, >flit, M4_VC_MAX:M4_VC_MIN, M4_PRIO_MAX:M4_PRIO_MIN, 1, 1)
-         m4+vc_flop_fifo_v2(/xx, |netwk_eject, @1, |tb_out, @1, 6, /flit, M4_VC_RANGE, M4_PRIO_RANGE, @1, 1)
+         m4+vc_flop_fifo_v3(/xx, |netwk_eject@1/flit, |tb_out@1/flit, 6, M4_VC_RANGE, M4_PRIO_RANGE, @1, 1)
          /vc[*]
             |tb_out
                @0
@@ -271,10 +271,10 @@ m4_define_hier(M4_FLIT_CNT, 16, 0)
             /xx[M4_XX_RANGE]
                // Keep track of how many flits were injected.
                $inj_cnt[M4_XX_INDEX_RANGE] = /top/yy/xx|tb_gen$trans_valid ? 1 : 0;
-            m4+redux($inj_row_sum[(M4_XX_INDEX_CNT + M4_YY_INDEX_CNT)-1:0], /xx, M4_XX_MAX, 0, $inj_cnt, '0, +)
-         m4+redux($inj_sum[(M4_XX_INDEX_CNT + M4_YY_INDEX_CNT)-1:0], /yy, M4_YY_MAX, 0, $inj_row_sum, '0, +)
+            m4+redux($inj_row_sum[M4_XX_INDEX_CNT + M4_YY_INDEX_CNT:0], /xx, M4_XX_MAX, 0, $inj_cnt, '0, +)
+         m4+redux($inj_sum[M4_XX_INDEX_CNT + M4_YY_INDEX_CNT:0], /yy, M4_YY_MAX, 0, $inj_row_sum, '0, +)
       @1
-         $inj_cnt[(M4_XX_INDEX_CNT + M4_YY_INDEX_CNT)-1:0] = /top|reset<>0$reset ? '0 : $inj_sum;
+         $inj_cnt[M4_XX_INDEX_CNT + M4_YY_INDEX_CNT:0] = /top|reset<>0$reset ? '0 : $inj_sum;
       
    |tb_out
       m4_define(['m4_gen_align'], ['0'])  // Alignment below with |tb_gen.
@@ -286,10 +286,10 @@ m4_define_hier(M4_FLIT_CNT, 16, 0)
             /xx[M4_XX_RANGE]
                // Keep track of how many flits came out.
                $eject_cnt[M4_XX_INDEX_RANGE] = /top/yy/xx|tb_out$trans_valid ? 1 : 0;
-            m4+redux($eject_row_sum[(M4_XX_INDEX_CNT + M4_YY_INDEX_CNT)-1:0], /xx, M4_XX_MAX, 0, $eject_cnt, '0, +)
-         m4+redux($eject_sum[(M4_XX_INDEX_CNT + M4_YY_INDEX_CNT)-1:0], /yy, M4_YY_MAX, 0, $eject_row_sum, '0, +)
-         $eject_cnt[(M4_XX_INDEX_CNT + M4_YY_INDEX_CNT)-1:0] = $reset ? '0 : $eject_sum;
-         $FlitsInFlight[31:0] <= $reset ? '0 : $FlitsInFlight + {{31 - (M4_XX_INDEX_CNT + M4_YY_INDEX_CNT){1'b0}}, /top|tb_gen<>0$inj_cnt - $eject_cnt};
+            m4+redux($eject_row_sum[M4_XX_INDEX_CNT + M4_YY_INDEX_CNT:0], /xx, M4_XX_MAX, 0, $eject_cnt, '0, +)
+         m4+redux($eject_sum[M4_XX_INDEX_CNT + M4_YY_INDEX_CNT:0], /yy, M4_YY_MAX, 0, $eject_row_sum, '0, +)
+         $eject_cnt[M4_XX_INDEX_CNT + M4_YY_INDEX_CNT:0] = $reset ? '0 : $eject_sum;
+         $FlitsInFlight[31:0] <= $reset ? '0 : $FlitsInFlight + /top|tb_gen<>0$inj_cnt - $eject_cnt;
          
       m4_define(['m4_gen_flit'], ['top/yy[y]/xx[m4_x]|tb_gen/flit>>m4_gen_align'])  // Refers to flit in tb_gen scope.
       m4_define(['m4_out_flit'], ['top/yy[y]/xx[m4_x]|tb_out/flit'])  // Refers to flit in tb_out scope.

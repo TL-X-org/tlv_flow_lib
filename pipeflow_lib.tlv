@@ -38,8 +38,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
    / on an arg value containing a newline, as when the wrapper's ")" is on its own line, in older
    / SandPiper versions.)
    fn(split_stage, Scope, {
-      / Function output is literal, so return the arg list via (evaluated) aftermath. The block is
-      / evaluated now (*[), since Scope is no longer defined in aftermath.
+      / Form the returned quoted argument list and evaluate it on return.
       on_return(eval, *[
          ~if_eq(m5_Scope, [''], [
             ~([','])
@@ -348,7 +347,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
          $out_avail = $avail && ! ((1'b0 $_block_expr));
    |_out
       @_out
-         m4_ifelse($_block_expr, ['&& 1'b0'], ['m4_assert(! $blocked, ['"Expected no backpressure from .../_top|_out@_out$blocked."'])'])
+         m4_ifelse(['$_block_expr'], ['&& 1'b0'], ['assert property (@(posedge *clk) *reset || ! $blocked) else \$error("connect: Expected no backpressure (given block_expr && 1'b0).");'])
          $avail = /_top|_in>>m5_align(@_in, @_out)$out_avail;
          $reset = /_top|_in>>m5_align(@_in, @_out)$reset_in;
          ?$avail
@@ -907,6 +906,7 @@ m4_unsupported(['m4_flop_fifo'], 1)
 
 
 // A FIFO with virtual channels.
+// Requires include of https://github.com/stevehoover/tlv_lib/blob/master/fundamentals_lib.tlv (for m5+select).
 // VC copies of m5+flop_fifo, which drain based on a priority assigned to each VC.
 // Data should arrive early in |in_pipe@in_stage, or in the stage prior.  It can be
 // available on the output early in |out_pipe@out_stage or late the cycle before,
@@ -1065,10 +1065,11 @@ m4_unsupported(['m4_vc_flop_fifo'], 1)
 // Backpressure is applied with a one-cycle delay, and if the downstream backpressures a valid transaction, the transaction
 // is captured in the skid buffer which receives the packpressure immediately. The skid buffer does not add any latency
 // to the flow.
-// Args are typical flow component args (where /_trans is not optional out of laziness).
+// Args are typical flow component args.
 // Deprecated as an export. Internal use only. (Use skid_buffer_v2.)
 \TLV skid_buffer(/_top, |_in, @_in, |_out, @_out, /_trans, $_reset)
    m5+flow_interface(/_top, [' |_in, @_in'], [' |_out, @_out'], $_reset)
+   m5_push_var(trans_ind, m5_if_eq(/_trans, [''], [''], ['   ']))
    |_in
       @m5_stage_calc(@_in<<1)
          $blocked = /_top|_in['']_skid<>0$avail;
@@ -1081,15 +1082,16 @@ m4_unsupported(['m4_vc_flop_fifo'], 1)
       @_in
          ?$avail
             /_trans
-               $ANY = (|_in['']_skid>>1$avail && |_in['']_skid>>1$blocked) ? >>1$ANY : /_top|_in/_trans>>1$ANY;
+         m5_trans_ind   $ANY = (|_in['']_skid>>1$avail && |_in['']_skid>>1$blocked) ? >>1$ANY : /_top|_in/_trans>>1$ANY;
    |_out
       @_out
          $avail = /_top|_in['']_skid>>m5_align(@_in, @_out)$avail || /_top|_in>>m5_align(@_in, @_out)$avail;
          $reset = /_top|_in>>m5_align(@_in, @_out)$reset_in;
          ?$avail
             /_trans
-               $ANY = /_top|_in['']_skid>>m5_align(@_in, @_out)$avail ? /_top|_in['']_skid/_trans>>m5_align(@_in, @_out)$ANY :
+         m5_trans_ind   $ANY = /_top|_in['']_skid>>m5_align(@_in, @_out)$avail ? /_top|_in['']_skid/_trans>>m5_align(@_in, @_out)$ANY :
                                                                         /_top|_in/_trans>>m5_align(@_in, @_out)$ANY;
+   m5_pop(trans_ind)
 
 // skid_buffer, with merged |pipe@stage scope args.
 \TLV skid_buffer_v2(/_top, _in_scope, _out_scope, /_trans, $_reset)
@@ -1615,7 +1617,7 @@ m4_unsupported(['m4_vc_flop_fifo'], 1)
 // Deprecated as an export. Internal use only. (Use self_cycle_v2.)
 \TLV self_cycle(/_top, |_in_pipe, @_in_stage, |_mid_pipe, @_mid_stage, |_out_pipe, @_out_stage, /_trans, $_reset)
    m5+bp_stage(/_top, |_in_pipe,  @_in_stage,           |_mid_pipe, @_mid_stage, /_trans, 1, 0, $_reset)  // Not sure indentation is passed right.
-   m5+bp_stage(/_top, |_mid_pipe, m4_decr(@_mid_stage), |_out_pipe, @_out_stage, /_trans, 0, 1, $_reset)
+   m5+bp_stage(/_top, |_mid_pipe, @m5_stage_calc(@_mid_stage - 1), |_out_pipe, @_out_stage, /_trans, 0, 1, $_reset)
 
 // self_cycle, with merged |pipe@stage scope args.
 \TLV self_cycle_v2(/_top, _in_scope, _mid_scope, _out_scope, /_trans, $_reset)
@@ -1665,9 +1667,9 @@ m4_unsupported(['m4_vc_flop_fifo'], 1)
    m4_forloop(['m4_cycle'], 0, m5_calc((#_last_phase - #_first_phase) / 2), ['
    m5_push_var(phase, m5_calc(#_first_phase + (m4_cycle * 2)))
    m5_push_var(in_p, m4_ifelse(m4_cycle, 0, |_in_pipe,  |_name['']m4_decr(m5_phase)))
-   m5_push_var(in_s, m4_ifelse(m4_cycle, 0, @_in_stage, 1))
+   m5_push_var(in_s, m4_ifelse(m4_cycle, 0, @_in_stage, @1))
    m5_push_var(out_p, m4_ifelse(m4_ifelse(|_out_pipe, , NO_MATCH, )m4_cycle, m5_calc((#_last_phase - #_first_phase) / 2), |_out_pipe, |_name['']m4_incr(m5_phase)))
-   m5_push_var(out_s, m4_ifelse(m4_ifelse(@_out_stage, , NO_MATCH, )m4_cycle, m5_calc((#_last_phase - #_first_phase) / 2), @_out_stage, 1))
+   m5_push_var(out_s, m4_ifelse(m4_ifelse(@_out_stage, , NO_MATCH, )m4_cycle, m5_calc((#_last_phase - #_first_phase) / 2), @_out_stage, @1))
    m5+self_cycle(/_top, m5_in_p, m5_in_s, |_name['']m5_phase, @1, m5_out_p, m5_out_s, /_trans, $_reset)
    
    m5_pop(phase)
