@@ -1,6 +1,4 @@
 \m5_TLV_version 1d: tl-x.org
-\m5
-   use(m5-1.0)
 \SV
 /*
 Copyright (c) 2014, Intel Corporation
@@ -28,6 +26,30 @@ CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 */
+
+\m5
+   use(m5-1.0)
+
+   / Split a merged scope argument at its "@" (e.g. "|in@1" -> ['|in'], ['@1']), as an unquoted list,
+   / so it supplies two arguments to a macro call. An empty argument (an omitted optional scope)
+   / supplies two empty arguments. Used to wrap macros taking |pipe, @stage argument pairs in
+   / versions taking |pipe@stage scope arguments. (Wrappers put the wrapped macro's args on a
+   / continuation line, keeping them out of its "Instantiated ... as:" comment, which would break
+   / on an arg value containing a newline, as when the wrapper's ")" is on its own line, in older
+   / SandPiper versions.)
+   fn(split_stage, Scope, {
+      / Function output is literal, so return the arg list via (evaluated) aftermath. The block is
+      / evaluated now (*[), since Scope is no longer defined in aftermath.
+      on_return(eval, *[
+         ~if_eq(m5_Scope, [''], [
+            ~([','])
+         ], [
+            error_if(m5_calc(m5_regex(m5_Scope, ['@']) < 0),
+                     ['Expected a |pipe@stage argument, got "']m5_Scope['".'])
+            ~(m5_regex(m5_Scope, ['^\([^@]*\)\(@.*\)$'], ['['\1'], ['\2']']))
+         ])
+      ])
+   })
 
 // =====================================================
 // A TL-Verilog library file for transaction flow components
@@ -211,6 +233,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 // Inputs and output implement the "avail/blocked" protocol.
 // Input 1 has priority over input 2.
 // There is no storage.
+// Deprecated as an export. Internal use only. (Use arb2_v2.)
 \TLV arb2(/_top, |_in1, @_in1, |_in2, @_in2, |_out, @_out, /_trans, $_reset1)
    m5+flow_interface(/_top, [' |_in1, @_in1, |_in2, @_in2'], [' |_out, @_out'], $_reset1)
    m5_push_var(trans_ind, m5_if_eq(/_trans, [''], [''], ['   ']))
@@ -236,11 +259,17 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                                                                           /_top|_in2/_trans>>m5_align(@_in2, @_out)$ANY;
    m5_pop(trans_ind)
 
+// arb2, with merged |pipe@stage scope args.
+\TLV arb2_v2(/_top, _in1_scope, _in2_scope, _out_scope, /_trans, $_reset1)
+   m5+arb2(
+      /_top, m5_split_stage(_in1_scope), m5_split_stage(_in2_scope), m5_split_stage(_out_scope), /_trans, $_reset1)
+
 
 // A 2-way-forked flow to an "opportunistic" path (could be a bypass) and a "safe" path. An available transaction
 // at the input will follow the opportunistic path if not blocked and the "ok" condition is true.
 // Otherwise, the transaction will be allowed to follow the "safe" path (if not blocked).
 // |_opp_out@_opp_out and |_safe_out@_safe_out are aligned with |_in@_in.
+// Deprecated as an export. Internal use only. (Use opportunistic_flow_v2.)
 \TLV opportunistic_flow(/_top, |_in, @_in, |_opp_out, @_opp_out, $_opp_ok, |_safe_out, @_safe_out, /_trans, $_reset)
    m5+flow_interface(/_top, [' |_in, @_in'], [' |_opp_out, @_opp_out, |_safe_out, @_safe_out'], $_reset)
    m5_push_var(trans_ind, m5_if_eq(/_trans, [''], [''], ['   ']))
@@ -268,12 +297,18 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                     /_top|_opp_out>>m5_align(@_opp_out, @_in)$blocked;
    m5_pop(trans_ind)
 
+// opportunistic_flow, with merged |pipe@stage scope args.
+\TLV opportunistic_flow_v2(/_top, _in_scope, _opp_out_scope, $_opp_ok, _safe_out_scope, /_trans, $_reset)
+   m5+opportunistic_flow(
+      /_top, m5_split_stage(_in_scope), m5_split_stage(_opp_out_scope), $_opp_ok, m5_split_stage(_safe_out_scope), /_trans, $_reset)
+
 
 // A 1-in 1-out "avail/blocked" combinational flow component whose output is simply the input
 // with the transaction unconditioned.
 // This is useful for phase-based logic which isn't fully ironed-out yet, and currently
 // requires clock enables to be driven a cycle before they the consuming clock edge.
 // This macro can be used to uncondition the input transaction to phase-based flow logic.
+// Deprecated as an export. Internal use only. (Use uncondition_flow_v2.)
 \TLV uncondition_flow(/_top, |_in, @_in, |_out, @_out, /_trans, $_reset)
    m5+flow_interface(/_top, [' |_in, @_in'], [' |_out, @_out'], $_reset)
    m5_push_var(trans_ind, m5_if_eq(/_trans, [''], [''], ['   ']))
@@ -287,6 +322,11 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
          /_trans
       m5_trans_ind   $ANY = /_top|_in/_trans>>m5_align(@_in, @_out)$ANY;
 
+// uncondition_flow, with merged |pipe@stage scope args.
+\TLV uncondition_flow_v2(/_top, _in_scope, _out_scope, /_trans, $_reset)
+   m5+uncondition_flow(
+      /_top, m5_split_stage(_in_scope), m5_split_stage(_out_scope), /_trans, $_reset)
+
       
 // A 1-in 1-out "avail/blocked" combinational flow component that, in default usage, does nothing but rename pipeline/stage.
 // It can also:
@@ -298,6 +338,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 //      ['&& 1'b0']: cut downstream backpressure because it must be 1'b0. (Use this exact string to enable assertion.)
 //      ['|| ! $ready']: to introduce backpressure.
 //      ['&& 1'b0) || (! $ready']: to do both
+// Deprecated as an export. Internal use only. (Use connect_v2.)
 \TLV connect(/_top, |_in, @_in, |_out, @_out, /_trans, $_reset, $_block_expr)
    m5+flow_interface(/_top, [' |_in, @_in'], [' |_out, @_out'], $_reset)
    m5_push_var(trans_ind, m5_if_eq(/_trans, [''], [''], ['   ']))
@@ -314,10 +355,16 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
             /_trans
          m5_trans_ind   $ANY = /_top|_in/_trans>>m5_align(@_in, @_out)$ANY;
 
+// connect, with merged |pipe@stage scope args.
+\TLV connect_v2(/_top, _in_scope, _out_scope, /_trans, $_reset, $_block_expr)
+   m5+connect(
+      /_top, m5_split_stage(_in_scope), m5_split_stage(_out_scope), /_trans, $_reset, ['$_block_expr'])
+
 
 // A 2-way-forked flow macro. Two control input signals $_out0/1_ok (in |_in@0) specify which paths
 // may be taken. Any values are legal and are dont-care for an invalid input transaction.
 // |_out0 is favored if both are permitted. $blocked propagates appropriately.
+// Deprecated as an export. Internal use only. (Use fork_v2.)
 \TLV fork(/_top, |_in, @_in, $_out0_ok, |_out0, @_out0, $_out1_ok, |_out1, @_out1, /_trans, $_reset)
    m5+flow_interface(/_top, [' |_in, @_in'], [' |_out0, @_out0, |_out1, @_out1'], $_reset)
    m5_push_var(trans_ind, m5_if_eq(/_trans, [''], [''], ['   ']))
@@ -344,10 +391,16 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                     (/_top|_out1>>m5_align(@_out1, @_in)$blocked || ! $_out1_ok);
    m5_pop(trans_ind)
 
+// fork, with merged |pipe@stage scope args.
+\TLV fork_v2(/_top, _in_scope, $_out0_ok, _out0_scope, $_out1_ok, _out1_scope, /_trans, $_reset)
+   m5+fork(
+      /_top, m5_split_stage(_in_scope), $_out0_ok, m5_split_stage(_out0_scope), $_out1_ok, m5_split_stage(_out1_scope), /_trans, $_reset)
+
 
 // A 1-in 1-out "avail/blocked" combinational flow component that is able to drop transactions.
 // |_in@_in$drop must be provided to do so (?$avail). ($drop = 1'b0 is equivalent to m5+connect macro.)
 // If $drop, |_in@_in$blocked == 0 and |_out@_out$avail == 0.
+// Deprecated as an export. Internal use only. (Use drop_flow_v2.)
 \TLV drop_flow(/_top, |_in, @_in, |_out, @_out, /_trans, $_reset)
    m5+flow_interface(/_top, [' |_in, @_in'], [' |_out, @_out'], $_reset)
    m5_push_var(trans_ind, m5_if_eq(/_trans, [''], [''], ['   ']))
@@ -363,6 +416,11 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
             /_trans
          m5_trans_ind   $ANY = /_top|_in/_trans>>m5_align(@_in, @_out)$ANY;
       
+
+// drop_flow, with merged |pipe@stage scope args.
+\TLV drop_flow_v2(/_top, _in_scope, _out_scope, /_trans, $_reset)
+   m5+drop_flow(
+      /_top, m5_split_stage(_in_scope), m5_split_stage(_out_scope), /_trans, $_reset)
 
 //========================================
 //
@@ -423,6 +481,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 // Internals:
 //   pre_latch_phase:             'L' for A-latch stage.
 //   post_latch_phase:            'L' for B-latch stage.
+// Deprecated as an export. Internal use only. (Use bp_stage_v2.)
 \TLV bp_stage(/_top, |_in_pipe, @_in_stage, |_out_pipe, @_out_stage, /_trans, #_b_latch, #_a_latch, $_reset, #_data_delay)
    m5_push_var(b_latch, m4_ifelse(#_b_latch, 1, 1, 0))
    m5_push_var(a_latch, m4_ifelse(#_a_latch, 1, 1, 0))
@@ -460,6 +519,11 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
    m5_pop(post_latch_phase)
    m5_pop(trans_ind)
    m5_pop(data_delay)
+
+// bp_stage, with merged |pipe@stage scope args.
+\TLV bp_stage_v2(/_top, _in_scope, _out_scope, /_trans, #_b_latch, #_a_latch, $_reset, #_data_delay)
+   m5+bp_stage(
+      /_top, m5_split_stage(_in_scope), m5_split_stage(_out_scope), /_trans, #_b_latch, #_a_latch, $_reset, #_data_delay)
 
 
 
@@ -513,6 +577,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 //            /_trans
 //               $ANY     // Output transaction
 //
+// Deprecated as an export. Internal use only. (Use stall_stage_v2.)
 \TLV stall_stage(/_top, |_in_pipe, @_in_stage, |_out_pipe, @_out_stage, /_trans, $_reset)
    m5+flow_interface(/_top, [' |_in_pipe, @_in_stage'], [' |_out_pipe, @_out_stage'], $_reset)
    m5_push_var(trans_ind, m5_if_eq(/_trans, [''], [''], ['   ']))
@@ -532,6 +597,11 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
             /_trans
          m5_trans_ind   $ANY = |_out_pipe>>1$blocked ? >>1$ANY : /_top|_in_pipe/_trans>>m5_align(@_in_stage >> 1, @_out_stage)$ANY;
    m5_pop(trans_ind)
+
+// stall_stage, with merged |pipe@stage scope args.
+\TLV stall_stage_v2(/_top, _in_scope, _out_scope, /_trans, $_reset)
+   m5+stall_stage(
+      /_top, m5_split_stage(_in_scope), m5_split_stage(_out_scope), /_trans, $_reset)
 
 
 // A Stall Pipeline.
@@ -624,6 +694,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 //       $full 000010000  (Assuming default m4_high_water.)
 //
 // Fifo bypass goes through a mux with |in_pipe@in_at aligned to |out_pipe@out_at.
+// Deprecated as an export. Internal use only. (Use flop_fifo_v3.)
 \TLV flop_fifo_v2(/_top,|_in_pipe,@_in_at,|_out_pipe,@_out_at,#_depth,/_trans,#_high_water, $_reset)
    m5+flow_interface(/_top, [' |_in_pipe, @_in_at'], [' |_out_pipe, @_out_at'], $_reset)
    m5_push_var(ptr_width, \$clog2(#_depth))
@@ -787,6 +858,11 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
    **/
 m4_unsupported(['m4_flop_fifo'], 1)
 
+// flop_fifo_v2, with merged |pipe@stage scope args.
+\TLV flop_fifo_v3(/_top, _in_scope, _out_scope, #_depth, /_trans, #_high_water, $_reset)
+   m5+flop_fifo_v2(
+      /_top, m5_split_stage(_in_scope), m5_split_stage(_out_scope), #_depth, /_trans, #_high_water, $_reset)
+
 
 // A FIFO using simple_bypass_fifo.
 // Requires include "simple_bypass_fifo.sv".
@@ -799,6 +875,7 @@ m4_unsupported(['m4_flop_fifo'], 1)
 //   #_high_water: Default to 0.  Number of additional entries beyond full.
 //   $_reset: As is standard for flow components.
 //   _direct_backpressure: Default to 0. 1 to unblock input on the same cycle as unblocked output.
+// Deprecated as an export. Internal use only. (Use simple_bypass_fifo_v3.)
 \TLV simple_bypass_fifo_v2(/_top, |_in, @_in, |_out, @_out, #_depth, #_width, /_trans, #_high_water, $_reset, _direct_backpressure)
    m5+flow_interface(/_top, [' |_in, @_in'], [' |_out, @_out'], $_reset)
    |_in
@@ -821,6 +898,11 @@ m4_unsupported(['m4_flop_fifo'], 1)
       @_out
          $avail = /_top|_in/fifo>>m5_align(@_in, @_out)$cnt != '0 || /_top|_in>>m5_align(@_in, @_out)$avail;
          $reset = /_top|_in>>m5_align(@_in, @_out)$reset_in;
+
+// simple_bypass_fifo_v2, with merged |pipe@stage scope args.
+\TLV simple_bypass_fifo_v3(/_top, _in_scope, _out_scope, #_depth, #_width, /_trans, #_high_water, $_reset, _direct_backpressure)
+   m5+simple_bypass_fifo_v2(
+      /_top, m5_split_stage(_in_scope), m5_split_stage(_out_scope), #_depth, #_width, /_trans, #_high_water, $_reset, _direct_backpressure)
 
 
 
@@ -872,6 +954,7 @@ m4_unsupported(['m4_flop_fifo'], 1)
 // output and should not be assigned externally for input.
 //
 
+// Deprecated as an export. Internal use only. (Use vc_flop_fifo_v3.)
 \TLV vc_flop_fifo_v2(/_top, |_in_pipe, @_in_at, |_out_pipe, @_out_at, #_depth, /_trans, _vc_range, _prio_range, @_bypass_at_opt, #_high_water, $_reset)
    // TODO: m5+flow_interface(/_top, [' |_in_pipe, @_in_at'], [' |_out_pipe, @_out_at'], $_reset)
    m5_push_var(bypass_at, m5_if_eq(@_bypass_at_opt, [''], @_out_at, @_bypass_at_opt))
@@ -960,6 +1043,11 @@ m4_unsupported(['m4_flop_fifo'], 1)
    m5_pop(bypass_at)
 m4_unsupported(['m4_vc_flop_fifo'], 1)
 
+// vc_flop_fifo_v2, with merged |pipe@stage scope args.
+\TLV vc_flop_fifo_v3(/_top, _in_scope, _out_scope, #_depth, /_trans, _vc_range, _prio_range, @_bypass_at_opt, #_high_water, $_reset)
+   m5+vc_flop_fifo_v2(
+      /_top, m5_split_stage(_in_scope), m5_split_stage(_out_scope), #_depth, /_trans, _vc_range, _prio_range, @_bypass_at_opt, #_high_water, $_reset)
+
 
 // Flow from /_scope and /_top/no_bypass to /bypass#_cycles that provides a value that bypasses up-to #_cycles
 // from previous stages of /_scope any contain a $_valid $_src_tag matching $_tag, or /_top/no_bypass$_value otherwise.
@@ -978,6 +1066,7 @@ m4_unsupported(['m4_vc_flop_fifo'], 1)
 // is captured in the skid buffer which receives the packpressure immediately. The skid buffer does not add any latency
 // to the flow.
 // Args are typical flow component args (where /_trans is not optional out of laziness).
+// Deprecated as an export. Internal use only. (Use skid_buffer_v2.)
 \TLV skid_buffer(/_top, |_in, @_in, |_out, @_out, /_trans, $_reset)
    m5+flow_interface(/_top, [' |_in, @_in'], [' |_out, @_out'], $_reset)
    |_in
@@ -1001,6 +1090,11 @@ m4_unsupported(['m4_vc_flop_fifo'], 1)
             /_trans
                $ANY = /_top|_in['']_skid>>m5_align(@_in, @_out)$avail ? /_top|_in['']_skid/_trans>>m5_align(@_in, @_out)$ANY :
                                                                         /_top|_in/_trans>>m5_align(@_in, @_out)$ANY;
+
+// skid_buffer, with merged |pipe@stage scope args.
+\TLV skid_buffer_v2(/_top, _in_scope, _out_scope, /_trans, $_reset)
+   m5+skid_buffer(
+      /_top, m5_split_stage(_in_scope), m5_split_stage(_out_scope), /_trans, $_reset)
 
 
 // -------------------------------
@@ -1048,6 +1142,7 @@ m4_unsupported(['m4_vc_flop_fifo'], 1)
 //            /_trans
 //               $ANY     // Output transaction
 //
+// Deprecated as an export. Internal use only. (Use stage_v2.)
 \TLV stage(type, /_top, |_in, @_in, |_out, @_out, /_trans, $_reset, #_data_delay)
    m5_push_var(data_delay, m5_if_eq(#_data_delay, [''], 0, #_data_delay))
    m5_push_var(trans_ind, m5_if_eq(/_trans, [''], [''], ['   ']))
@@ -1073,6 +1168,11 @@ m4_unsupported(['m4_vc_flop_fifo'], 1)
          m5_trans_ind   $ANY = |_out>>1$recirc ? >>1$ANY : /_top|_in/_trans>>m5_align(@_in >> 1, @_out)$ANY;
    m5_pop(data_delay)
    m5_pop(trans_ind)
+
+// stage, with merged |pipe@stage scope args.
+\TLV stage_v2(type, /_top, _in_scope, _out_scope, /_trans, $_reset, #_data_delay)
+   m5+stage(
+      type, /_top, m5_split_stage(_in_scope), m5_split_stage(_out_scope), /_trans, $_reset, #_data_delay)
 
 
 // A backpressured, stalling, or free-flowing pipeline of zero or more stage.
@@ -1117,6 +1217,7 @@ m4_unsupported(['m4_vc_flop_fifo'], 1)
 //   |_out
 //      @0  // (for use in @1)
 //         $avail         // A transaction is available for consumption.
+// Deprecated as an export. Internal use only. (Use pipe_v2.)
 \TLV pipe(type, #_depth, /_top, |_in, @_in, |_out, @_out, /_trans, $_reset, #_data_delay)
    m5_if_eq_block(m5_calc(#_depth > 0), 1, ['
    m4_forloop(['m4_st'], 0, #_depth, ['
@@ -1124,6 +1225,11 @@ m4_unsupported(['m4_vc_flop_fifo'], 1)
    '])'], ['
    m5+connect(/_top, |_in, @_in, |_out, @_out, /_trans, $_reset, m4_ifelse(type, ['ff'], ['&& 1'b0'], ['']))
    '])
+
+// pipe, with merged |pipe@stage scope args.
+\TLV pipe_v2(type, #_depth, /_top, _in_scope, _out_scope, /_trans, $_reset, #_data_delay)
+   m5+pipe(
+      type, #_depth, /_top, m5_split_stage(_in_scope), m5_split_stage(_out_scope), /_trans, $_reset, #_data_delay)
 
 
 
@@ -1201,6 +1307,7 @@ m4_unsupported(['m4_vc_flop_fifo'], 1)
 //   M4 constants must be defined as created by a call to ['m4_define_hier(..)'] corresponding to /_hop,
 //   and /_hop must have a low index of 0.
 //
+// Deprecated as an export. Internal use only. (Use simple_ring_v5.)
 \TLV simple_ring_v4(/_hop, |_in_pipe, @_in_at, |_out_pipe, @_out_at, $_reset, |_name, /_trans)
    m5_push_var(out_in_align, m5_align(@_out_at, @_in_at))
    m5_push_var(in_out_align, m5_align(@_in_at, @_out_at))
@@ -1243,6 +1350,11 @@ m4_unsupported(['m4_vc_flop_fifo'], 1)
    m5_pop(in_out_align)
    m5_pop(hop_name)
    m5_pop(hop_hier_prefix)
+
+// simple_ring_v4, with merged |pipe@stage scope args.
+\TLV simple_ring_v5(/_hop, _in_scope, _out_scope, $_reset, |_name, /_trans)
+   m5+simple_ring_v4(
+      /_hop, m5_split_stage(_in_scope), m5_split_stage(_out_scope), $_reset, |_name, /_trans)
 
 
 // A ring.
@@ -1307,6 +1419,7 @@ m4_unsupported(['m4_vc_flop_fifo'], 1)
 //   M4 constants must be defined as created by a call to ['m4_define_hier(..)'] corresponding to /_hop,
 //   and /_hop must have a low index of 0.
 //
+// Deprecated as an export. Internal use only. (Use ring_v2.)
 \TLV ring(/_hop, |_in_pipe, @_in_at, |_out_pipe, @_out_at, $_reset, |_name, /_trans, >>_data_delay, $_can_accept_expr, #_hop_dist)
    m5_push_var(data_delay, m4_defaulted_arg(>>_data_delay, <>0))
    m5_push_var(can_accept_expr, m4_defaulted_arg($_can_accept_expr, /_trans/ctrl<>0$dest == #m5_strip_prefix(/_hop)))
@@ -1364,6 +1477,11 @@ m4_unsupported(['m4_vc_flop_fifo'], 1)
    m5_pop(in_out_align)
    m5_pop(hop_name)
    m5_pop(hop_hier_prefix)
+
+// ring, with merged |pipe@stage scope args.
+\TLV ring_v2(/_hop, _in_scope, _out_scope, $_reset, |_name, /_trans, >>_data_delay, $_can_accept_expr, #_hop_dist)
+   m5+ring(
+      /_hop, m5_split_stage(_in_scope), m5_split_stage(_out_scope), $_reset, |_name, /_trans, >>_data_delay, ['$_can_accept_expr'], #_hop_dist)
 
 
 
@@ -1494,9 +1612,15 @@ m4_unsupported(['m4_vc_flop_fifo'], 1)
 //         ?trans_valid   // $avail && ! $blocked
 //            $ANY        // Output transaction
 
+// Deprecated as an export. Internal use only. (Use self_cycle_v2.)
 \TLV self_cycle(/_top, |_in_pipe, @_in_stage, |_mid_pipe, @_mid_stage, |_out_pipe, @_out_stage, /_trans, $_reset)
    m5+bp_stage(/_top, |_in_pipe,  @_in_stage,           |_mid_pipe, @_mid_stage, /_trans, 1, 0, $_reset)  // Not sure indentation is passed right.
    m5+bp_stage(/_top, |_mid_pipe, m4_decr(@_mid_stage), |_out_pipe, @_out_stage, /_trans, 0, 1, $_reset)
+
+// self_cycle, with merged |pipe@stage scope args.
+\TLV self_cycle_v2(/_top, _in_scope, _mid_scope, _out_scope, /_trans, $_reset)
+   m5+self_cycle(
+      /_top, m5_split_stage(_in_scope), m5_split_stage(_mid_scope), m5_split_stage(_out_scope), /_trans, $_reset)
 
 
 
@@ -1536,6 +1660,7 @@ m4_unsupported(['m4_vc_flop_fifo'], 1)
 //   |m4_name['']m4_last_phase  (or |m4_out_pipe@(m4_out_stage-1))
 //      @1
 //         $avail         // A transaction is available for consumption.
+// Deprecated as an export. Internal use only. (Use self_pipeline_v2.)
 \TLV self_pipeline(/_top, |_name, |_in_pipe, @_in_stage, #_first_phase, #_last_phase, |_out_pipe, @_out_stage, /_trans, $_reset)
    m4_forloop(['m4_cycle'], 0, m5_calc((#_last_phase - #_first_phase) / 2), ['
    m5_push_var(phase, m5_calc(#_first_phase + (m4_cycle * 2)))
@@ -1551,6 +1676,11 @@ m4_unsupported(['m4_vc_flop_fifo'], 1)
    m5_pop(out_p)
    m5_pop(out_s)'])
    
+
+// self_pipeline, with merged |pipe@stage scope args.
+\TLV self_pipeline_v2(/_top, |_name, _in_scope, #_first_phase, #_last_phase, _out_scope, /_trans, $_reset)
+   m5+self_pipeline(
+      /_top, |_name, m5_split_stage(_in_scope), #_first_phase, #_last_phase, m5_split_stage(_out_scope), /_trans, $_reset)
 
 
 
@@ -1627,6 +1757,7 @@ m4_unsupported(['m4_vc_flop_fifo'], 1)
 
 // A testbench for a router, where the router is a flow component with 0..n ports, that route transactions to
 // destination ports, given by /_port/_trans$dest.
+// Deprecated as an export. Internal use only. (Use router_testbench_v2.)
 \TLV router_testbench(/_top, /_port, |_router_in, @_router_in, |_router_out, @_router_out, /_trans, $_reset, _where)
    \viz_js
       box: {left: 0, top: 0, width: 100, height: 100, fill: "white"},
@@ -1731,6 +1862,11 @@ m4_unsupported(['m4_vc_flop_fifo'], 1)
    m5_pop(port)
    m5_pop(port_hier)
    m5_pop(PACKET_SIZE)
+
+// router_testbench, with merged |pipe@stage scope args.
+\TLV router_testbench_v2(/_top, /_port, _router_in_scope, _router_out_scope, /_trans, $_reset, _where)
+   m5+router_testbench(
+      /_top, /_port, m5_split_stage(_router_in_scope), m5_split_stage(_router_out_scope), /_trans, $_reset, ['_where'])
 
 
 // This must be instantiated to use flow library visualization.
